@@ -2,9 +2,13 @@
 <html lang="zh-TW">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>班級日誌與筆記</title>
     <style>
+        html, body {
+            touch-action: manipulation; /* 防止 iPhone 雙擊時觸發網頁放大 */
+        }
+
         body {
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
             background-color: #f9f9f9;
@@ -47,35 +51,67 @@
             font-size: 14px;
         }
 
+        /* --- 可移動、可縮放的懸浮錄影視窗 --- */
+        #preview-container {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: 140px;
+            display: none; /* 錄影時才顯示 */
+            z-index: 1000;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+            border: 2px solid rgba(255, 255, 255, 0.6);
+            background-color: #000;
+            touch-action: none; /* 讓手指拖曳流暢不捲動頁面 */
+            user-select: none;
+            cursor: move;
+        }
+
         #camera-preview {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            opacity: 0.01;
-            z-index: -999;
+            width: 100%;
+            height: auto;
+            display: block;
             pointer-events: none;
         }
 
-        /* --- 新增：黑畫面休眠遮罩 --- */
+        /* 右下角縮放手把 */
+        #resize-handle {
+            position: absolute;
+            right: 0;
+            bottom: 0;
+            width: 26px;
+            height: 26px;
+            cursor: nwse-resize;
+            touch-action: none;
+            display: flex;
+            align-items: flex-end;
+            justify-content: flex-end;
+            padding: 4px;
+            box-sizing: border-box;
+        }
+
+        #resize-handle::after {
+            content: '';
+            width: 10px;
+            height: 10px;
+            border-right: 3px solid rgba(255, 255, 255, 0.85);
+            border-bottom: 3px solid rgba(255, 255, 255, 0.85);
+            border-radius: 1px;
+        }
+
+        /* --- 全螢幕黑畫面休眠遮罩 --- */
         #black-screen {
-            position: fixed; /* 固定在螢幕上 */
+            position: fixed;
             top: 0;
             left: 0;
             width: 100vw;
             height: 100vh;
-            background-color: #000; /* 全黑 */
-            z-index: 9999; /* 放在最上層 */
-            display: none; /* 預設隱藏 */
-        }
-
-        /* --- 新增：隱形解鎖觸控區 --- */
-        #unlock-zone {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 80px; /* 只有螢幕最上方 80px 的範圍有反應 */
-            /* background-color: rgba(255, 0, 0, 0.2); 測試時可以把這行打開，確認觸控位置 */
+            background-color: #000;
+            z-index: 9999;
+            display: none;
+            touch-action: manipulation;
         }
     </style>
 </head>
@@ -92,11 +128,12 @@
         <button id="downloadBtn" disabled>D(0)</button>
     </div>
 
-    <video id="camera-preview" autoplay muted playsinline></video>
-
-    <div id="black-screen">
-        <div id="unlock-zone"></div>
+    <div id="preview-container">
+        <video id="camera-preview" autoplay muted playsinline></video>
+        <div id="resize-handle" title="拖曳縮放大小"></div>
     </div>
+
+    <div id="black-screen"></div>
 
     <script>
         let mediaRecorder;
@@ -112,11 +149,10 @@
         const switchBtn = document.getElementById('switchBtn');
         const downloadBtn = document.getElementById('downloadBtn');
         const statusText = document.getElementById('status');
+        const previewContainer = document.getElementById('preview-container');
+        const resizeHandle = document.getElementById('resize-handle');
         const videoElement = document.getElementById('camera-preview');
-        
-        // 取得黑畫面與解鎖區塊的 DOM 元素
         const blackScreen = document.getElementById('black-screen');
-        const unlockZone = document.getElementById('unlock-zone');
 
         function getSupportedMimeType() {
             const types = [
@@ -154,6 +190,8 @@
                 });
 
                 videoElement.srcObject = stream;
+                // 前置鏡頭預覽維持鏡像，後置鏡頭恢復正常方向
+                videoElement.style.transform = useFrontCamera ? 'scaleX(-1)' : 'none';
 
                 const mimeType = getSupportedMimeType();
                 const options = mimeType ? { mimeType: mimeType } : {};
@@ -179,8 +217,8 @@
 
                 mediaRecorder.start();
                 
-                // 【修改重點 1】開始錄影後，瞬間將黑畫面顯示出來
-                blackScreen.style.display = 'block';
+                // 顯示可拖曳縮放的錄影預覽視窗（不再自動開啟黑畫面）
+                previewContainer.style.display = 'block';
 
                 statusText.innerText = `錄影中...`;
                 startBtn.disabled = true;
@@ -202,6 +240,7 @@
                 mediaRecorder.stop();
                 stream.getTracks().forEach(track => track.stop());
                 videoElement.srcObject = null;
+                previewContainer.style.display = 'none';
 
                 startBtn.disabled = false;
                 stopBtn.disabled = true;
@@ -235,9 +274,92 @@
             }
         }
 
-        // 【修改重點 2】設定解鎖區塊的點擊事件
-        unlockZone.addEventListener('click', () => {
-            blackScreen.style.display = 'none'; // 點擊螢幕最上方後，將黑畫面隱藏
+        // --- 預覽視窗：拖曳移動與縮放大小 ---
+        let dragMode = null; // 'move' 或 'resize'
+        let startX = 0, startY = 0;
+        let startLeft = 0, startTop = 0, startWidth = 0;
+
+        previewContainer.addEventListener('pointerdown', (e) => {
+            const rect = previewContainer.getBoundingClientRect();
+            // 改用 left/top 定位，方便自由移動到任意位置
+            previewContainer.style.left = `${rect.left}px`;
+            previewContainer.style.top = `${rect.top}px`;
+            previewContainer.style.right = 'auto';
+            previewContainer.style.bottom = 'auto';
+
+            startX = e.clientX;
+            startY = e.clientY;
+            startLeft = rect.left;
+            startTop = rect.top;
+            startWidth = rect.width;
+
+            dragMode = (e.target === resizeHandle) ? 'resize' : 'move';
+            previewContainer.setPointerCapture(e.pointerId);
+        });
+
+        previewContainer.addEventListener('pointermove', (e) => {
+            if (!dragMode) return;
+
+            const dx = e.clientX - startX;
+            const dy = e.clientY - startY;
+
+            if (dragMode === 'move') {
+                const maxLeft = window.innerWidth - previewContainer.offsetWidth;
+                const maxTop = window.innerHeight - previewContainer.offsetHeight;
+                const newLeft = Math.max(0, Math.min(startLeft + dx, maxLeft));
+                const newTop = Math.max(0, Math.min(startTop + dy, maxTop));
+
+                previewContainer.style.left = `${newLeft}px`;
+                previewContainer.style.top = `${newTop}px`;
+            } else if (dragMode === 'resize') {
+                const maxWidth = window.innerWidth - startLeft - 8;
+                const newWidth = Math.max(80, Math.min(startWidth + dx, maxWidth));
+                previewContainer.style.width = `${newWidth}px`;
+            }
+        });
+
+        previewContainer.addEventListener('pointerup', () => {
+            dragMode = null;
+        });
+
+        previewContainer.addEventListener('pointercancel', () => {
+            dragMode = null;
+        });
+
+        // --- 任意處快速點兩下切換黑屏（支援 iPhone 觸控與滑鼠） ---
+        let downX = 0, downY = 0, downTime = 0;
+        let lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+
+        document.addEventListener('pointerdown', (e) => {
+            downX = e.clientX;
+            downY = e.clientY;
+            downTime = Date.now();
+        });
+
+        document.addEventListener('pointerup', (e) => {
+            // 排除按鈕與縮放手把，避免操作控制項時誤觸黑屏
+            if (e.target.closest('button') || e.target === resizeHandle) {
+                return;
+            }
+
+            const now = Date.now();
+            const moveDist = Math.hypot(e.clientX - downX, e.clientY - downY);
+            const pressDuration = now - downTime;
+
+            // 確認是「輕點」而非拖曳或長按
+            if (moveDist < 15 && pressDuration < 300) {
+                const tapDist = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
+
+                if (now - lastTapTime < 320 && tapDist < 50) {
+                    const isHidden = blackScreen.style.display === 'none' || blackScreen.style.display === '';
+                    blackScreen.style.display = isHidden ? 'block' : 'none';
+                    lastTapTime = 0; // 重置，避免連點三下重複切換
+                } else {
+                    lastTapTime = now;
+                    lastTapX = e.clientX;
+                    lastTapY = e.clientY;
+                }
+            }
         });
 
         startBtn.addEventListener('click', startRecording);
