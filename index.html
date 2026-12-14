@@ -56,15 +56,15 @@
             position: fixed;
             bottom: 20px;
             right: 20px;
-            width: 140px;
+            width: 28px; /* 預設為原本 140px 的 1/5 */
             display: none; /* 錄影時才顯示 */
             z-index: 1000;
-            border-radius: 10px;
+            border-radius: 6px;
             overflow: hidden;
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-            border: 2px solid rgba(255, 255, 255, 0.6);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+            border: 1px solid rgba(255, 255, 255, 0.6);
             background-color: #000;
-            touch-action: none; /* 讓手指拖曳流暢不捲動頁面 */
+            touch-action: none;
             user-select: none;
             cursor: move;
         }
@@ -81,37 +81,24 @@
             position: absolute;
             right: 0;
             bottom: 0;
-            width: 26px;
-            height: 26px;
+            width: 12px;
+            height: 12px;
             cursor: nwse-resize;
             touch-action: none;
             display: flex;
             align-items: flex-end;
             justify-content: flex-end;
-            padding: 4px;
+            padding: 2px;
             box-sizing: border-box;
         }
 
         #resize-handle::after {
             content: '';
-            width: 10px;
-            height: 10px;
-            border-right: 3px solid rgba(255, 255, 255, 0.85);
-            border-bottom: 3px solid rgba(255, 255, 255, 0.85);
+            width: 5px;
+            height: 5px;
+            border-right: 2px solid rgba(255, 255, 255, 0.85);
+            border-bottom: 2px solid rgba(255, 255, 255, 0.85);
             border-radius: 1px;
-        }
-
-        /* --- 全螢幕黑畫面休眠遮罩 --- */
-        #black-screen {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            background-color: #000;
-            z-index: 9999;
-            display: none;
-            touch-action: manipulation;
         }
     </style>
 </head>
@@ -133,8 +120,6 @@
         <div id="resize-handle" title="拖曳縮放大小"></div>
     </div>
 
-    <div id="black-screen"></div>
-
     <script>
         let mediaRecorder;
         let recordedChunks = [];
@@ -143,6 +128,7 @@
         let useFrontCamera = true; 
         let currentExtension = 'webm';
         let videoUrls = []; 
+        let isPreviewHidden = false;
 
         const startBtn = document.getElementById('startBtn');
         const stopBtn = document.getElementById('stopBtn');
@@ -152,7 +138,6 @@
         const previewContainer = document.getElementById('preview-container');
         const resizeHandle = document.getElementById('resize-handle');
         const videoElement = document.getElementById('camera-preview');
-        const blackScreen = document.getElementById('black-screen');
 
         function getSupportedMimeType() {
             const types = [
@@ -168,6 +153,19 @@
                 }
             }
             return ''; 
+        }
+
+        function setPreviewVisibility(hidden) {
+            isPreviewHidden = hidden;
+            if (hidden) {
+                previewContainer.style.visibility = 'hidden';
+                previewContainer.style.opacity = '0';
+                previewContainer.style.pointerEvents = 'none';
+            } else {
+                previewContainer.style.visibility = 'visible';
+                previewContainer.style.opacity = '1';
+                previewContainer.style.pointerEvents = 'auto';
+            }
         }
 
         switchBtn.addEventListener('click', () => {
@@ -190,7 +188,6 @@
                 });
 
                 videoElement.srcObject = stream;
-                // 前置鏡頭預覽維持鏡像，後置鏡頭恢復正常方向
                 videoElement.style.transform = useFrontCamera ? 'scaleX(-1)' : 'none';
 
                 const mimeType = getSupportedMimeType();
@@ -217,8 +214,8 @@
 
                 mediaRecorder.start();
                 
-                // 顯示可拖曳縮放的錄影預覽視窗（不再自動開啟黑畫面）
                 previewContainer.style.display = 'block';
+                setPreviewVisibility(false);
 
                 statusText.innerText = `錄影中...`;
                 startBtn.disabled = true;
@@ -241,6 +238,7 @@
                 stream.getTracks().forEach(track => track.stop());
                 videoElement.srcObject = null;
                 previewContainer.style.display = 'none';
+                setPreviewVisibility(false);
 
                 startBtn.disabled = false;
                 stopBtn.disabled = true;
@@ -275,13 +273,12 @@
         }
 
         // --- 預覽視窗：拖曳移動與縮放大小 ---
-        let dragMode = null; // 'move' 或 'resize'
+        let dragMode = null;
         let startX = 0, startY = 0;
         let startLeft = 0, startTop = 0, startWidth = 0;
 
         previewContainer.addEventListener('pointerdown', (e) => {
             const rect = previewContainer.getBoundingClientRect();
-            // 改用 left/top 定位，方便自由移動到任意位置
             previewContainer.style.left = `${rect.left}px`;
             previewContainer.style.top = `${rect.top}px`;
             previewContainer.style.right = 'auto';
@@ -313,7 +310,7 @@
                 previewContainer.style.top = `${newTop}px`;
             } else if (dragMode === 'resize') {
                 const maxWidth = window.innerWidth - startLeft - 8;
-                const newWidth = Math.max(80, Math.min(startWidth + dx, maxWidth));
+                const newWidth = Math.max(20, Math.min(startWidth + dx, maxWidth));
                 previewContainer.style.width = `${newWidth}px`;
             }
         });
@@ -326,7 +323,7 @@
             dragMode = null;
         });
 
-        // --- 任意處快速點兩下切換黑屏（支援 iPhone 觸控與滑鼠） ---
+        // --- 任意處快速點兩下：暫時隱藏 / 恢復顯示縮圖 ---
         let downX = 0, downY = 0, downTime = 0;
         let lastTapTime = 0, lastTapX = 0, lastTapY = 0;
 
@@ -337,23 +334,20 @@
         });
 
         document.addEventListener('pointerup', (e) => {
-            // 排除按鈕與縮放手把，避免操作控制項時誤觸黑屏
-            if (e.target.closest('button') || e.target === resizeHandle) {
-                return;
-            }
+            // 僅在錄影中有效，且排除按鈕與縮放手把
+            if (!mediaRecorder || mediaRecorder.state !== 'recording') return;
+            if (e.target.closest('button') || e.target === resizeHandle) return;
 
             const now = Date.now();
             const moveDist = Math.hypot(e.clientX - downX, e.clientY - downY);
             const pressDuration = now - downTime;
 
-            // 確認是「輕點」而非拖曳或長按
             if (moveDist < 15 && pressDuration < 300) {
                 const tapDist = Math.hypot(e.clientX - lastTapX, e.clientY - lastTapY);
 
                 if (now - lastTapTime < 320 && tapDist < 50) {
-                    const isHidden = blackScreen.style.display === 'none' || blackScreen.style.display === '';
-                    blackScreen.style.display = isHidden ? 'block' : 'none';
-                    lastTapTime = 0; // 重置，避免連點三下重複切換
+                    setPreviewVisibility(!isPreviewHidden);
+                    lastTapTime = 0;
                 } else {
                     lastTapTime = now;
                     lastTapX = e.clientX;
